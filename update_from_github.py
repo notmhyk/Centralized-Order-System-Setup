@@ -63,7 +63,7 @@ def build_headers(token: str = "") -> dict:
 
 
 def stop_running_app_processes():
-    """Cleanly stop any running Firefox or main.py processes belonging ONLY to this folder."""
+    """Cleanly stop any running launcher, start.bat, Firefox, or main.py processes belonging ONLY to this folder."""
     try:
         import psutil
     except ImportError:
@@ -71,42 +71,85 @@ def stop_running_app_processes():
 
     app_root_lower = str(APP_ROOT).lower()
     my_pid = os.getpid()
-    targets = []
+    protected_pids = {my_pid}
+    try:
+        ppid = os.getppid()
+        if ppid:
+            protected_pids.add(ppid)
+        for parent in psutil.Process(my_pid).parents():
+            protected_pids.add(parent.pid)
+    except Exception:
+        pass
+
+    launcher_targets = []
+    app_targets = []
 
     for proc in psutil.process_iter(["pid", "name", "exe", "cmdline"]):
         try:
             pid = proc.info.get("pid")
-            if not pid or pid == my_pid:
+            if not pid or pid in protected_pids:
                 continue
             name = (proc.info.get("name") or "").lower()
             exe = (proc.info.get("exe") or "").lower()
             cmdline = " ".join(proc.info.get("cmdline") or []).lower()
 
+            # Stop hidden launcher.ps1 and start.bat cmd.exe FIRST so launcher.ps1
+            # won't pop up an error window and start.bat won't hang on `pause` locking last-run.log.
+            is_app_launcher = (
+                ("powershell" in name or "pwsh" in name)
+                and (app_root_lower in cmdline)
+                and ("launcher.ps1" in cmdline)
+            )
+            is_app_start_bat = (
+                ("cmd" in name)
+                and (app_root_lower in cmdline)
+                and ("start.bat" in cmdline)
+            )
             is_app_firefox = ("firefox" in name) and (app_root_lower in exe or "firefox_stores_profile" in cmdline)
             is_app_server = ("python" in name) and ("main.py" in cmdline) and (app_root_lower in exe or app_root_lower in cmdline)
 
-            if is_app_firefox or is_app_server:
-                targets.append(proc)
+            if is_app_launcher or is_app_start_bat:
+                launcher_targets.append(proc)
+            elif is_app_firefox or is_app_server:
+                app_targets.append(proc)
         except Exception:
             pass
 
-    if not targets:
+    total_targets = len(launcher_targets) + len(app_targets)
+    if total_targets == 0:
         return
 
-    print(f"[*] Stopping {len(targets)} running app process(es) before applying update...", flush=True)
-    for proc in targets:
-        try:
-            proc.terminate()
-        except Exception:
-            pass
+    print(f"[*] Stopping {total_targets} running app process(es) before applying update...", flush=True)
 
-    time.sleep(1.2)
-    for proc in targets:
-        try:
-            if proc.is_running():
-                proc.kill()
-        except Exception:
-            pass
+    # Phase 1: Stop launcher.ps1 & start.bat wrappers first
+    if launcher_targets:
+        for proc in launcher_targets:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+        time.sleep(0.6)
+        for proc in launcher_targets:
+            try:
+                if proc.is_running():
+                    proc.kill()
+            except Exception:
+                pass
+
+    # Phase 2: Stop Firefox & main.py server
+    if app_targets:
+        for proc in app_targets:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+        time.sleep(1.2)
+        for proc in app_targets:
+            try:
+                if proc.is_running():
+                    proc.kill()
+            except Exception:
+                pass
     time.sleep(0.5)
 
 

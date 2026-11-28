@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Centralized Grab Store Bridge",
-  "version": "2.25",
+  "version": "2.26",
   "description": "Bridges 35 isolated Grab Merchant container tabs to the Centralized Order Dashboard in 1 browser window.",
   "permissions": [
     "contextualIdentities",

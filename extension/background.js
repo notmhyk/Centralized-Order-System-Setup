@@ -41,16 +41,109 @@ const storeCache = {};
 let openStoreTabsMap = {}; // { "store_01": { tabId, windowId, url }, ... }
 const tabIdToStoreId = {}; // tabId -> "store_01" for instant 0ms event lookup
 let currentStoresWindowId = null;
+let currentDashboardWindowId = null;
+const dashboardTabIds = new Set();
 let lastProcessedFocusId = null;
 let isRestoringTabs = false;
+let isRestoringDashboard = false;
 let isRemovingStores = false;
 let isAuditing = false;
 let auditTimer = null;
 let autoReopenTimer = null;
+let autoReopenDashboardTimer = null;
 let lastAutoReopenTime = 0;
+let lastAutoReopenDashboardTime = 0;
 const extensionStartedAt = Date.now();
 let hasSeenAnyStoreTab = false;
+let hasSeenDashboard = false;
 const intentionallyRemovedIds = new Set();
+
+function isDashboardTabUrl(url) {
+  const lower = String(url || "").toLowerCase();
+  return lower.includes("127.0.0.1:8767") || lower.includes("localhost:8767");
+}
+
+function scheduleAutoReopenDashboard(delayMs = 1200, reason = "dashboard_closed", resetExisting = false) {
+  if (isRestoringDashboard) return;
+  if (autoReopenDashboardTimer) {
+    if (!resetExisting) return;
+    clearTimeout(autoReopenDashboardTimer);
+  }
+  autoReopenDashboardTimer = setTimeout(() => {
+    autoReopenDashboardTimer = null;
+    autoReopenDashboard(reason);
+  }, delayMs);
+}
+
+async function autoReopenDashboard(reason = "dashboard_closed") {
+  if (isRestoringDashboard) return;
+
+  const now = Date.now();
+  if (now - lastAutoReopenDashboardTime < 3000) {
+    scheduleAutoReopenDashboard(3000 - (now - lastAutoReopenDashboardTime) + 200, reason);
+    return;
+  }
+
+  isRestoringDashboard = true;
+  try {
+    // Verify live tabs first so we NEVER create a duplicate Dashboard window
+    const liveTabs = await browser.tabs.query({});
+    const existingDashTab = liveTabs.find(t => isDashboardTabUrl(t.url));
+    if (existingDashTab) {
+      dashboardTabIds.add(existingDashTab.id);
+      currentDashboardWindowId = existingDashTab.windowId;
+      hasSeenDashboard = true;
+      return;
+    }
+
+    lastAutoReopenDashboardTime = Date.now();
+    console.log(`[Bridge Auto-Reopen] Dashboard window/tab exited (${reason}). Reopening automatically...`);
+    logToBackend(`[Auto-Reopen] Dashboard window/tab exited (${reason}). Reopening automatically...`);
+
+    // If the dedicated Dashboard window still exists (only its tab was closed) and isn't the stores window, reopen tab inside it
+    let reusableDashWinId = null;
+    if (currentDashboardWindowId && currentDashboardWindowId !== currentStoresWindowId) {
+      try {
+        await browser.windows.get(currentDashboardWindowId);
+        reusableDashWinId = currentDashboardWindowId;
+      } catch (e) {
+        reusableDashWinId = null;
+      }
+    }
+
+    if (reusableDashWinId) {
+      const newTab = await browser.tabs.create({
+        windowId: reusableDashWinId,
+        url: LOCALHOST_BASE,
+        active: true
+      });
+      if (newTab && newTab.id) {
+        dashboardTabIds.add(newTab.id);
+        hasSeenDashboard = true;
+      }
+      await browser.windows.update(reusableDashWinId, { focused: true }).catch(() => {});
+    } else {
+      // Dedicated Dashboard window was closed -> reopen a fresh dedicated Dashboard window
+      const newDashWin = await browser.windows.create({
+        url: LOCALHOST_BASE,
+        focused: true
+      });
+      if (newDashWin) {
+        currentDashboardWindowId = newDashWin.id;
+        if (newDashWin.tabs && newDashWin.tabs[0] && newDashWin.tabs[0].id) {
+          dashboardTabIds.add(newDashWin.tabs[0].id);
+        }
+        hasSeenDashboard = true;
+      }
+    }
+
+    scheduleAudit(500);
+  } catch (err) {
+    console.warn("[Bridge Auto-Reopen] Error reopening Dashboard window:", err);
+  } finally {
+    isRestoringDashboard = false;
+  }
+}
 
 function scheduleAudit(delayMs = 250) {
   if (auditTimer) clearTimeout(auditTimer);
@@ -163,11 +256,18 @@ async function auditStoreTabs() {
 
     const newOpenMap = {};
     let foundStoresWinId = null;
+    let foundDashboardWinId = null;
 
     // Reset mapping
     for (const k of Object.keys(tabIdToStoreId)) delete tabIdToStoreId[k];
+    dashboardTabIds.clear();
 
     for (const tab of tabs) {
+      if (isDashboardTabUrl(tab.url)) {
+        dashboardTabIds.add(tab.id);
+        foundDashboardWinId = tab.windowId;
+        hasSeenDashboard = true;
+      }
       if (!tab.cookieStoreId || tab.cookieStoreId === "firefox-default") continue;
 
       // Automatically mute all store window tabs by default so Grab ringtone does not double
@@ -247,6 +347,9 @@ async function auditStoreTabs() {
     }
 
     currentStoresWindowId = foundStoresWinId;
+    if (foundDashboardWinId) {
+      currentDashboardWindowId = foundDashboardWinId;
+    }
     openStoreTabsMap = newOpenMap;
     if (Object.keys(newOpenMap).length > 0) {
       hasSeenAnyStoreTab = true;
@@ -343,6 +446,12 @@ async function auditStoreTabs() {
         scheduleAutoReopen(1500, foundStoresWinId ? "audit_missing_tabs" : "audit_window_closed");
       }
     }
+
+    // Periodic fallback auto-reopen for Dashboard window/tab if closed while Firefox is still running
+    const pastDashGrace = hasSeenDashboard || (Date.now() - extensionStartedAt > 10000);
+    if (pastDashGrace && !isRestoringDashboard && dashboardTabIds.size === 0) {
+      scheduleAutoReopenDashboard(1500, "audit_dashboard_missing");
+    }
   } catch (err) {
   } finally {
     isAuditing = false;
@@ -351,6 +460,16 @@ async function auditStoreTabs() {
 
 // Instant 0ms browser tab & window event listeners
 browser.tabs.onRemoved.addListener((tabId, removeInfo) => {
+  // Check if the Dashboard tab was closed
+  if (dashboardTabIds.has(tabId)) {
+    dashboardTabIds.delete(tabId);
+    if (dashboardTabIds.size === 0) {
+      const isWinClosing = !!(removeInfo && removeInfo.isWindowClosing);
+      console.log(`[Bridge] Dashboard tab close confirmed (Tab ID ${tabId}, isWindowClosing=${isWinClosing})`);
+      scheduleAutoReopenDashboard(isWinClosing ? 1200 : 1000, isWinClosing ? "dashboard_window_closing" : "dashboard_tab_closed", isWinClosing);
+    }
+  }
+
   const storeId = tabIdToStoreId[tabId];
   if (storeId) {
     delete tabIdToStoreId[tabId];
@@ -380,6 +499,12 @@ browser.tabs.onRemoved.addListener((tabId, removeInfo) => {
 });
 
 browser.windows.onRemoved.addListener((windowId) => {
+  if (windowId === currentDashboardWindowId) {
+    console.log("[Bridge] Instant 0ms window close detected for Dashboard Window ID:", windowId);
+    currentDashboardWindowId = null;
+    dashboardTabIds.clear();
+    scheduleAutoReopenDashboard(1200, "dashboard_window_closed", true);
+  }
   if (windowId === currentStoresWindowId) {
     console.log("[Bridge] Instant 0ms window close detected for Stores Window ID:", windowId);
     currentStoresWindowId = null;

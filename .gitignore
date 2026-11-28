@@ -14,6 +14,8 @@ data/
 sessions/
 config/stores.json
 *.xpi
+github_token.txt
+.last_update.json
 *.log
 logs/
 *.sqlite

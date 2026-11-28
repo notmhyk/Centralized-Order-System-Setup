@@ -41,8 +41,18 @@ exit /b 1
 rem 2. Self-bootstrap: if pull.bat was copied alone to an older Kitchen PC, fetch update_from_github.py automatically
 if not exist "%~dp0update_from_github.py" (
     echo [*] Initializing GitHub updater script...
-    "%PYTHON_EXE%" -c "import urllib.request; req=urllib.request.Request('%REPO_RAW_UPDATER%', headers={'User-Agent':'GrabUpdater'}); open('update_from_github.py','wb').write(urllib.request.urlopen(req, timeout=20).read())"
-    if errorlevel 1 (
+    rem Try Windows native curl.exe first (uses Windows SChannel SSL store), then PowerShell, then Python with pip certifi CA bundle
+    where curl.exe >nul 2>nul
+    if not errorlevel 1 (
+        curl.exe -fsSL --ssl-no-revoke -H "User-Agent: GrabUpdater" "%REPO_RAW_UPDATER%" -o "%~dp0update_from_github.py"
+    )
+    if not exist "%~dp0update_from_github.py" (
+        powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing -Headers @{'User-Agent'='GrabUpdater'} -Uri '%REPO_RAW_UPDATER%' -OutFile '%~dp0update_from_github.py'"
+    )
+    if not exist "%~dp0update_from_github.py" (
+        "%PYTHON_EXE%" -c "import ssl, urllib.request; from pip._vendor import certifi; ctx=ssl.create_default_context(cafile=certifi.where()); req=urllib.request.Request('%REPO_RAW_UPDATER%', headers={'User-Agent':'GrabUpdater'}); open('update_from_github.py','wb').write(urllib.request.urlopen(req, context=ctx, timeout=20).read())"
+    )
+    if not exist "%~dp0update_from_github.py" (
         echo [ERROR] Could not download update_from_github.py from GitHub.
         echo         Please check your internet connection and try again.
         echo.

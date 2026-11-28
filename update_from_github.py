@@ -2,6 +2,7 @@ import io
 import json
 import os
 import shutil
+import ssl
 import subprocess
 import sys
 import time
@@ -109,17 +110,60 @@ def stop_running_app_processes():
     time.sleep(0.5)
 
 
+def get_ssl_context() -> ssl.SSLContext:
+    """Build an SSL context using bundled Mozilla CA certs (certifi / pip._vendor.certifi) plus Windows system certs."""
+    cafile = None
+    try:
+        import certifi
+        cafile = certifi.where()
+    except Exception:
+        try:
+            from pip._vendor import certifi as pip_certifi
+            cafile = pip_certifi.where()
+        except Exception:
+            cafile = None
+
+    if cafile and os.path.exists(cafile):
+        ctx = ssl.create_default_context(cafile=cafile)
+        try:
+            ctx.load_default_certs()
+        except Exception:
+            pass
+        return ctx
+    return ssl.create_default_context()
+
+
+def curl_download_bytes(url: str, token: str = "") -> bytes:
+    """Fallback downloader using Windows native curl.exe (uses Windows SChannel TLS store)."""
+    cmd = ["curl.exe", "-fsSL", "--ssl-no-revoke", "-H", "User-Agent: Centralized-Order-System-Updater/1.0"]
+    if token:
+        cmd.extend(["-H", f"Authorization: Bearer {token}"])
+    cmd.append(url)
+    res = subprocess.run(cmd, capture_output=True, timeout=90)
+    if res.returncode != 0:
+        err_msg = (res.stderr or b"").decode("utf-8", errors="ignore").strip()
+        raise RuntimeError(f"curl failed (code {res.returncode}): {err_msg}")
+    return res.stdout
+
+
 def fetch_latest_commit_info(token: str) -> dict:
     url = f"https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/commits/{REPO_BRANCH}"
     req = urllib.request.Request(url, headers=build_headers(token))
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            sha = (data.get("sha") or "")[:7]
-            commit_obj = data.get("commit") or {}
-            msg = (commit_obj.get("message") or "").splitlines()[0].strip()
-            date = ((commit_obj.get("committer") or {}).get("date") or "")
-            return {"sha": sha, "message": msg, "date": date}
+        with urllib.request.urlopen(req, context=get_ssl_context(), timeout=15) as resp:
+            raw = resp.read()
+    except Exception:
+        try:
+            raw = curl_download_bytes(url, token)
+        except Exception:
+            return {}
+    try:
+        data = json.loads(raw.decode("utf-8"))
+        sha = (data.get("sha") or "")[:7]
+        commit_obj = data.get("commit") or {}
+        msg = (commit_obj.get("message") or "").splitlines()[0].strip()
+        date = ((commit_obj.get("committer") or {}).get("date") or "")
+        return {"sha": sha, "message": msg, "date": date}
     except Exception:
         return {}
 
@@ -131,27 +175,33 @@ def download_repo_zip(token: str) -> bytes:
         url = f"https://github.com/{REPO_OWNER}/{REPO_NAME}/archive/refs/heads/{REPO_BRANCH}.zip"
 
     req = urllib.request.Request(url, headers=build_headers(token))
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        total_str = resp.headers.get("Content-Length")
-        total = int(total_str) if (total_str and total_str.isdigit()) else 0
-        chunks = []
-        downloaded = 0
-        while True:
-            chunk = resp.read(65536)
-            if not chunk:
-                break
-            chunks.append(chunk)
-            downloaded += len(chunk)
-            if total > 0:
-                pct = min(100, int(downloaded * 100 / total))
-                bar_len = 30
-                filled = int(bar_len * pct / 100)
-                bar = "#" * filled + "-" * (bar_len - filled)
-                print(f"\r[*] Downloading update: [{bar}] {pct:3d}% ({downloaded // 1024} KB / {total // 1024} KB)", end="", flush=True)
-            else:
-                print(f"\r[*] Downloading update: {downloaded // 1024} KB...", end="", flush=True)
-        print("", flush=True)
-        return b"".join(chunks)
+    try:
+        with urllib.request.urlopen(req, context=get_ssl_context(), timeout=60) as resp:
+            total_str = resp.headers.get("Content-Length")
+            total = int(total_str) if (total_str and total_str.isdigit()) else 0
+            chunks = []
+            downloaded = 0
+            while True:
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                downloaded += len(chunk)
+                if total > 0:
+                    pct = min(100, int(downloaded * 100 / total))
+                    bar_len = 30
+                    filled = int(bar_len * pct / 100)
+                    bar = "#" * filled + "-" * (bar_len - filled)
+                    print(f"\r[*] Downloading update: [{bar}] {pct:3d}% ({downloaded // 1024} KB / {total // 1024} KB)", end="", flush=True)
+                else:
+                    print(f"\r[*] Downloading update: {downloaded // 1024} KB...", end="", flush=True)
+            print("", flush=True)
+            return b"".join(chunks)
+    except urllib.error.HTTPError:
+        raise
+    except Exception as first_err:
+        print(f"\n[*] Switching to Windows native HTTPS downloader ({first_err})...", flush=True)
+        return curl_download_bytes(url, token)
 
 
 def apply_zip_update(zip_bytes: bytes) -> tuple:

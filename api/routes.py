@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import re
@@ -601,6 +602,97 @@ async def dismiss_all_alerts():
 @router.get("/api/telemetry")
 async def get_telemetry():
     return telemetry_collector.get_system_metrics() if telemetry_collector else {}
+
+@router.post("/api/system/shutdown")
+async def shutdown_system():
+    """
+    Gracefully shuts down the entire Centralized Order System from the Dashboard:
+    1. Disables auto-reopen immediately so closed browser windows do not restart.
+    2. Politely closes ONLY this app's Firefox windows so cookies & sessions save cleanly.
+    3. Exits the Python server with code 0 (so hidden launcher.ps1 closes silently with no error popup).
+    """
+    logger.info("Graceful shutdown requested from Dashboard Shut Down button.")
+    if browser_manager:
+        browser_manager._is_shutting_down = True
+        if getattr(browser_manager, "_health_check_task", None):
+            try:
+                browser_manager._health_check_task.cancel()
+            except Exception:
+                pass
+        if getattr(browser_manager, "_scanner_task", None):
+            try:
+                browser_manager._scanner_task.cancel()
+            except Exception:
+                pass
+
+    async def _perform_clean_shutdown():
+        import os
+        import subprocess
+        import psutil
+        from pathlib import Path
+
+        await asyncio.sleep(0.35)
+        app_root = str(Path(__file__).resolve().parent.parent).lower()
+
+        def _get_app_firefox_procs():
+            found = []
+            for proc in psutil.process_iter(["pid", "name", "exe", "cmdline", "ppid"]):
+                try:
+                    name = (proc.info.get("name") or "").lower()
+                    if "firefox" not in name:
+                        continue
+                    exe = (proc.info.get("exe") or "").lower()
+                    cmdline = " ".join(proc.info.get("cmdline") or []).lower()
+                    if app_root in exe or "firefox_stores_profile" in cmdline:
+                        found.append(proc)
+                except Exception:
+                    pass
+            return found
+
+        # 1. Politely ask our app's Firefox to quit first (saves sessionstore.jsonlz4 & cookies cleanly)
+        ff_procs = _get_app_firefox_procs()
+        ff_pids = {p.pid for p in ff_procs}
+        top_level_pids = [p.pid for p in ff_procs if (p.info.get("ppid") not in ff_pids)]
+        if not top_level_pids and browser_manager and getattr(browser_manager, "firefox_process", None):
+            if browser_manager.firefox_process.poll() is None:
+                top_level_pids = [browser_manager.firefox_process.pid]
+
+        for pid in top_level_pids:
+            try:
+                subprocess.run(
+                    ["taskkill", "/PID", str(pid)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=3
+                )
+            except Exception:
+                pass
+
+        # 2. Wait up to 2.5 seconds for graceful browser exit
+        for _ in range(10):
+            await asyncio.sleep(0.25)
+            if not _get_app_firefox_procs():
+                break
+
+        # 3. Clean up any straggler app Firefox processes
+        for proc in _get_app_firefox_procs():
+            try:
+                proc.kill()
+            except Exception:
+                pass
+
+        # 4. Run BrowserManager cleanup & exit cleanly with exit code 0
+        if browser_manager:
+            try:
+                await browser_manager.shutdown()
+            except Exception:
+                pass
+
+        logger.info("Clean shutdown complete. Exiting with code 0.")
+        os._exit(0)
+
+    asyncio.create_task(_perform_clean_shutdown())
+    return {"status": "ok", "message": "Shutting down Centralized Order System..."}
 
 @router.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):

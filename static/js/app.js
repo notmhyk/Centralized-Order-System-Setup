@@ -1101,6 +1101,18 @@
     },
     dismissAllAlerts: function () {
       fetch('/api/alerts/dismiss-all', { method: 'POST' }).catch(console.error);
+    },
+    shutdownSystem: function () {
+      if (!confirm('Shut down Centralized Order System?\n\nThis will close the Dashboard, all Store tabs, and stop the background server cleanly.')) {
+        return;
+      }
+      stopStoreAlarm();
+      const btn = document.getElementById('btnShutdownSystem');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Shutting Down...';
+      }
+      fetch('/api/system/shutdown', { method: 'POST' }).catch(() => {});
     }
   };
 

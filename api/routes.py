@@ -606,14 +606,19 @@ async def get_telemetry():
 @router.post("/api/system/shutdown")
 async def shutdown_system():
     """
-    Gracefully shuts down the entire Centralized Order System from the Dashboard:
-    1. Disables auto-reopen immediately so closed browser windows do not restart.
-    2. Politely closes ONLY this app's Firefox windows so cookies & sessions save cleanly.
+    Fast, clean shutdown of the entire Centralized Order System from the Dashboard:
+    1. Immediately disables auto-reopen and stops background monitors.
+    2. Terminates ONLY this app's Firefox process tree directly (fast single-pass scan, ~0.2s).
     3. Exits the Python server with code 0 (so hidden launcher.ps1 closes silently with no error popup).
     """
-    logger.info("Graceful shutdown requested from Dashboard Shut Down button.")
+    logger.info("Fast shutdown requested from Dashboard Shut Down button.")
     if browser_manager:
         browser_manager._is_shutting_down = True
+        try:
+            if browser_manager.window_manager:
+                browser_manager.window_manager.stop_close_guard()
+        except Exception:
+            pass
         if getattr(browser_manager, "_health_check_task", None):
             try:
                 browser_manager._health_check_task.cancel()
@@ -625,73 +630,64 @@ async def shutdown_system():
             except Exception:
                 pass
 
-    async def _perform_clean_shutdown():
+    async def _perform_fast_shutdown():
         import os
-        import subprocess
         import psutil
         from pathlib import Path
 
-        await asyncio.sleep(0.35)
+        # Tiny yield so HTTP 200 flushes back to the dashboard before closing Firefox
+        await asyncio.sleep(0.05)
         app_root = str(Path(__file__).resolve().parent.parent).lower()
 
-        def _get_app_firefox_procs():
-            found = []
-            for proc in psutil.process_iter(["pid", "name", "exe", "cmdline", "ppid"]):
-                try:
-                    name = (proc.info.get("name") or "").lower()
-                    if "firefox" not in name:
-                        continue
-                    exe = (proc.info.get("exe") or "").lower()
-                    cmdline = " ".join(proc.info.get("cmdline") or []).lower()
-                    if app_root in exe or "firefox_stores_profile" in cmdline:
-                        found.append(proc)
-                except Exception:
-                    pass
-            return found
+        ff_by_pid = {}
 
-        # 1. Politely ask our app's Firefox to quit first (saves sessionstore.jsonlz4 & cookies cleanly)
-        ff_procs = _get_app_firefox_procs()
-        ff_pids = {p.pid for p in ff_procs}
-        top_level_pids = [p.pid for p in ff_procs if (p.info.get("ppid") not in ff_pids)]
-        if not top_level_pids and browser_manager and getattr(browser_manager, "firefox_process", None):
-            if browser_manager.firefox_process.poll() is None:
-                top_level_pids = [browser_manager.firefox_process.pid]
-
-        for pid in top_level_pids:
+        # 1. Fast path: kill tracked Firefox parent + child tree directly (~15ms, skips full OS process scan!)
+        if browser_manager and getattr(browser_manager, "firefox_process", None):
             try:
-                subprocess.run(
-                    ["taskkill", "/PID", str(pid)],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    timeout=3
-                )
+                root_pid = browser_manager.firefox_process.pid
+                if root_pid and browser_manager.firefox_process.poll() is None:
+                    root_proc = psutil.Process(root_pid)
+                    ff_by_pid[root_proc.pid] = root_proc
+                    for child in root_proc.children(recursive=True):
+                        ff_by_pid[child.pid] = child
             except Exception:
                 pass
 
-        # 2. Wait up to 2.5 seconds for graceful browser exit
-        for _ in range(10):
-            await asyncio.sleep(0.25)
-            if not _get_app_firefox_procs():
-                break
+        # 2. Fallback only if Firefox detached from its tracked PID: single name-first scan
+        if not ff_by_pid:
+            for proc in psutil.process_iter(["pid", "name"]):
+                try:
+                    pid = proc.info.get("pid")
+                    if not pid or pid in ff_by_pid:
+                        continue
+                    name = (proc.info.get("name") or "").lower()
+                    if "firefox" not in name:
+                        continue
+                    exe = (proc.exe() or "").lower()
+                    cmdline = " ".join(proc.cmdline() or []).lower()
+                    if app_root in exe or "firefox_stores_profile" in cmdline:
+                        ff_by_pid[pid] = proc
+                except Exception:
+                    pass
 
-        # 3. Clean up any straggler app Firefox processes
-        for proc in _get_app_firefox_procs():
+        # 3. Terminate all matched app Firefox processes simultaneously (prevents auto-reopen race)
+        ff_procs = list(ff_by_pid.values())
+        for proc in ff_procs:
             try:
                 proc.kill()
             except Exception:
                 pass
 
-        # 4. Run BrowserManager cleanup & exit cleanly with exit code 0
-        if browser_manager:
+        if ff_procs:
             try:
-                await browser_manager.shutdown()
+                psutil.wait_procs(ff_procs, timeout=0.6)
             except Exception:
                 pass
 
-        logger.info("Clean shutdown complete. Exiting with code 0.")
+        logger.info("Fast shutdown complete. Exiting with code 0.")
         os._exit(0)
 
-    asyncio.create_task(_perform_clean_shutdown())
+    asyncio.create_task(_perform_fast_shutdown())
     return {"status": "ok", "message": "Shutting down Centralized Order System..."}
 
 @router.websocket("/ws")

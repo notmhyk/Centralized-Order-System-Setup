@@ -1123,7 +1123,7 @@
         btn.disabled = true;
         btn.textContent = 'Shutting Down...';
       }
-      fetch('/api/system/shutdown', { method: 'POST' }).catch(() => {});
+      fetch('/api/system/shutdown', { method: 'POST', keepalive: true }).catch(() => {});
     }
   };
 

@@ -368,6 +368,14 @@ def register_extension_in_profile(prof: Path, dist_xpi: Path):
                 pass
 
         ext_id = "grab-store-bridge@airkitchen.local"
+        ext_version = "2.25"
+        try:
+            manifest_path = Path(__file__).resolve().parent / "extension" / "manifest.json"
+            if manifest_path.exists():
+                with open(manifest_path, "r", encoding="utf-8") as mf:
+                    ext_version = json.load(mf).get("version", ext_version)
+        except Exception:
+            pass
         xpi_target = prof / "extensions" / f"{ext_id}.xpi"
         root_uri = f"jar:{xpi_target.resolve().as_uri()}!/"
 
@@ -376,6 +384,7 @@ def register_extension_in_profile(prof: Path, dist_xpi: Path):
         for a in data.get("addons", []):
             if a.get("id") == ext_id:
                 if not found:
+                    a["version"] = ext_version
                     a["active"] = True
                     a["userDisabled"] = False
                     a["appDisabled"] = False
@@ -396,7 +405,7 @@ def register_extension_in_profile(prof: Path, dist_xpi: Path):
             entry = {
                 "id": ext_id,
                 "syncGUID": str(uuid.uuid4()),
-                "version": "2.19",
+                "version": ext_version,
                 "type": "extension",
                 "loader": None,
                 "updateURL": None,

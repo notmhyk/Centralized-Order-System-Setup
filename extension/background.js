@@ -432,8 +432,16 @@ browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   }
 });
 
-// Periodic fallback audit every 3 seconds
-setInterval(auditStoreTabs, 3000);
+// Periodic fallback audit every 3 seconds (hydrates store list automatically on startup)
+setTimeout(() => {
+  fetchStoresConfig().finally(() => auditStoreTabs());
+}, 1000);
+setInterval(async () => {
+  if (!Array.isArray(knownStoreIds) || knownStoreIds.length === 0) {
+    await fetchStoresConfig();
+  }
+  await auditStoreTabs();
+}, 3000);
 
 // Active round-robin background tab wake-up and order scan (prevents background throttling/sleep)
 setInterval(async () => {

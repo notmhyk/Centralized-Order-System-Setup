@@ -1102,6 +1102,17 @@
     dismissAllAlerts: function () {
       fetch('/api/alerts/dismiss-all', { method: 'POST' }).catch(console.error);
     },
+    toggleSettingsMenu: function (forceState) {
+      const panel = document.getElementById('settingsMenuPanel');
+      const toggleBtn = document.getElementById('btnSettingsToggle');
+      if (!panel) return;
+      const shouldOpen = (typeof forceState === 'boolean') ? forceState : !panel.classList.contains('open');
+      panel.classList.toggle('open', shouldOpen);
+      if (toggleBtn) {
+        toggleBtn.classList.toggle('active', shouldOpen);
+        toggleBtn.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+      }
+    },
     shutdownSystem: function () {
       if (!confirm('Shut down Centralized Order System?\n\nThis will close the Dashboard, all Store tabs, and stop the background server cleanly.')) {
         return;

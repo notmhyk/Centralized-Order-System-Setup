@@ -1,0 +1,252 @@
+{
+  "total_stores": 35,
+  "portal_url": "https://merchant.grab.com/portal",
+  "default_password": "Airkitchen1!",
+  "stores": [
+    {
+      "id": 1,
+      "name": "Store 01",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 2,
+      "name": "Store 02",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 3,
+      "name": "Store 03",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 4,
+      "name": "Store 04",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 5,
+      "name": "Store 05",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 6,
+      "name": "Store 06",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 7,
+      "name": "Store 07",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 8,
+      "name": "Store 08",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 9,
+      "name": "Store 09",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 10,
+      "name": "Store 10",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 11,
+      "name": "Store 11",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 12,
+      "name": "Store 12",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 13,
+      "name": "Store 13",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 14,
+      "name": "Store 14",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 15,
+      "name": "Store 15",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 16,
+      "name": "Store 16",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 17,
+      "name": "Store 17",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 18,
+      "name": "Store 18",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 19,
+      "name": "Store 19",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 20,
+      "name": "Store 20",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 21,
+      "name": "Store 21",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 22,
+      "name": "Store 22",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 23,
+      "name": "Store 23",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 24,
+      "name": "Store 24",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 25,
+      "name": "Store 25",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 26,
+      "name": "Store 26",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 27,
+      "name": "Store 27",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 28,
+      "name": "Store 28",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 29,
+      "name": "Store 29",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 30,
+      "name": "Store 30",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 31,
+      "name": "Store 31",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 32,
+      "name": "Store 32",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 33,
+      "name": "Store 33",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 34,
+      "name": "Store 34",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    },
+    {
+      "id": 35,
+      "name": "Store 35",
+      "email": "",
+      "username": "",
+      "status": "Ready for Login"
+    }
+  ]
+}
